@@ -4,12 +4,15 @@ CREATE TABLE IF NOT EXISTS dashers (
     nombre VARCHAR(255) NOT NULL,
     apellido VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL UNIQUE,
-    telefono VARCHAR(255) NOT NULL,
+    telefono VARCHAR(16) NOT NULL
+        CHECK (telefono ~ '^\+1[2-9][0-9]{2}[2-9][0-9]{6}$'),
     device_id VARCHAR(255) NOT NULL DEFAULT '',
     estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
         CHECK (estado IN ('ACTIVE', 'SUSPENDED')),
     expiracion TIMESTAMP NOT NULL
 );
+
+COMMENT ON COLUMN dashers.expiracion IS 'La prueba automática del registro inicial dura exactamente 72 horas.';
 
 CREATE TABLE IF NOT EXISTS logs_acceso (
     id SERIAL PRIMARY KEY,

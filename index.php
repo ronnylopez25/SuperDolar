@@ -34,12 +34,13 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="logo.png">
   <title>SuperDolar | Panel administrativo</title>
   <style>
     :root{color-scheme:dark;--bg:#0a0a0a;--panel:#121212;--line:#262626;--muted:#9ca3af;--green:#00e676;--green2:#10b981;--red:#fb7185}
     *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f5f5;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
     a{color:inherit;text-decoration:none}.wrap{max-width:1440px;margin:auto;padding:24px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:26px}
-    .brand{font-size:14px;letter-spacing:.18em;text-transform:uppercase;font-weight:800;color:#fff}.brand b{color:var(--green)}h1{font-size:25px;margin:5px 0 0}.muted{color:var(--muted)}
+    .brand{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.18em;text-transform:uppercase;font-weight:800;color:#fff}.brand img{width:32px;height:32px;object-fit:contain}.brand b{color:var(--green)}h1{font-size:25px;margin:5px 0 0}.muted{color:var(--muted)}
     .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:24px}.card,.section{background:var(--panel);border:1px solid var(--line);border-radius:14px}.card{padding:18px}.card span{display:block;color:var(--muted);font-size:13px}.card strong{display:block;font-size:30px;margin-top:8px;color:var(--green)}
     .section{margin-bottom:22px;overflow:hidden}.section-head{padding:17px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}.section h2{font-size:18px;margin:0}.content{padding:20px}
     .form-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:end}.field{display:flex;flex-direction:column;gap:6px}.field label{font-size:12px;color:var(--muted)}
@@ -53,7 +54,7 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
 <body>
 <div class="wrap">
   <header class="top">
-    <div><div class="brand"><b>Super</b>Dolar</div><h1>Panel administrativo</h1></div>
+    <div><div class="brand"><img src="logo.png" alt=""><span><b>Super</b>Dolar</span></div><h1>Panel administrativo</h1></div>
     <form method="post" action="logout.php">
       <input type="hidden" name="csrf_token" value="<?= escape_html($csrfToken) ?>">
       <button type="submit">Cerrar sesión</button>

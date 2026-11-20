@@ -45,7 +45,7 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
     .form-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:end}.field{display:flex;flex-direction:column;gap:6px}.field label{font-size:12px;color:var(--muted)}
     input{width:100%;padding:11px 12px;border:1px solid #343434;border-radius:8px;background:#090909;color:#fff;font:inherit;min-width:0}input:focus{outline:1px solid var(--green)}
     button,.button{border:1px solid #285b42;background:#10251a;color:#c7f9dc;border-radius:8px;padding:9px 11px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}button:hover,.button:hover{background:#163b28}.primary{background:var(--green);border-color:var(--green);color:#06140b;padding:11px 15px;font-size:14px}.danger{border-color:#62313b;background:#2c1519;color:#fecdd3}
-    .table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:980px;text-align:left}th,td{border-bottom:1px solid var(--line);padding:12px 14px;vertical-align:top}th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;background:#0e0e0e}td{font-size:13px}tbody tr:hover{background:#ffffff05}.badge{display:inline-block;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:800}.active,.ok{color:#86efac;background:#052e1a}.inactive,.fail{color:#fda4af;background:#3a1018}.actions{display:flex;flex-wrap:wrap;gap:6px;max-width:350px}.inline{display:inline}.notice{padding:12px 15px;border-radius:9px;margin-bottom:18px}.notice.success{border:1px solid #14532d;background:#052e1a;color:#bbf7d0}.notice.error{border:1px solid #7f1d1d;background:#2a1010;color:#fecaca}.toolbar{display:flex;gap:8px}.search{max-width:320px}.empty{text-align:center;color:var(--muted);padding:24px}
+    .table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;min-width:980px;text-align:left}th,td{border-bottom:1px solid var(--line);padding:12px 14px;vertical-align:top}th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;background:#0e0e0e}td{font-size:13px}tbody tr:hover{background:#ffffff05}.badge{display:inline-block;border-radius:99px;padding:3px 9px;font-size:11px;font-weight:800}.active,.ok{color:#86efac;background:#052e1a}.inactive,.fail{color:#fda4af;background:#3a1018}.expired{color:var(--red);font-weight:700}.actions{display:flex;flex-wrap:wrap;gap:6px;max-width:350px}.inline{display:inline}.notice{padding:12px 15px;border-radius:9px;margin-bottom:18px}.notice.success{border:1px solid #14532d;background:#052e1a;color:#bbf7d0}.notice.error{border:1px solid #7f1d1d;background:#2a1010;color:#fecaca}.toolbar{display:flex;gap:8px}.search{max-width:320px}.empty{text-align:center;color:var(--muted);padding:24px}
     @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wrap{padding:16px}.top{align-items:flex-start}}
     @media(max-width:520px){.grid{gap:9px}.card{padding:13px}.card strong{font-size:24px}.top{flex-direction:column}.section-head{align-items:flex-start;flex-direction:column}.content{padding:14px}.form-grid{grid-template-columns:1fr}}
   </style>
@@ -67,22 +67,6 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
     <div class="card"><span>Accesos hoy</span><strong><?= $accessToday ?></strong></div>
   </section>
   <section class="section">
-    <div class="section-head"><h2>Registrar Dasher en SuperDolar</h2></div>
-    <div class="content">
-      <form method="post" action="acciones.php" class="form-grid">
-        <input type="hidden" name="csrf_token" value="<?= escape_html($csrfToken) ?>">
-        <input type="hidden" name="action" value="create">
-        <div class="field"><label for="nombre">Nombre</label><input id="nombre" name="nombre" required maxlength="255"></div>
-        <div class="field"><label for="apellido">Apellido</label><input id="apellido" name="apellido" required maxlength="255"></div>
-        <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required maxlength="255"></div>
-        <div class="field"><label for="telefono">Teléfono</label><input id="telefono" name="telefono" required maxlength="255"></div>
-        <div class="field"><label for="device_id">Device ID (opcional)</label><input id="device_id" name="device_id" maxlength="255"></div>
-        <div class="field"><label for="dias">Días de licencia</label><input id="dias" name="dias" type="number" min="1" max="3650" value="30" required></div>
-        <button class="primary" type="submit">Registrar Dasher</button>
-      </form>
-    </div>
-  </section>
-  <section class="section">
     <div class="section-head">
       <h2>Dashers registrados en SuperDolar</h2>
       <form method="get" class="toolbar"><input class="search" name="q" value="<?= escape_html($search) ?>" placeholder="Buscar nombre, email o teléfono"><button type="submit">Buscar</button></form>
@@ -102,7 +86,7 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
           <td><?= escape_html($dasher['email']) ?><br><span class="muted"><?= escape_html($dasher['telefono']) ?></span></td>
           <td><?= escape_html($dasher['device_id'] ?? '') ?: '<span class="muted">Sin vincular</span>' ?></td>
           <td><span class="badge <?= $isActive ? 'active' : 'inactive' ?>"><?= $isSuspended ? 'SUSPENDED' : ($isActive ? 'ACTIVE' : 'EXPIRADO') ?></span></td>
-          <td><?= escape_html((string) $dasher['expiracion']) ?></td>
+          <td><span class="countdown" data-expiration="<?= (int) strtotime((string) $dasher['expiracion']) * 1000 ?>"><?= escape_html((string) $dasher['expiracion']) ?></span></td>
           <td><div class="actions">
             <?php foreach ([3, 7, 30] as $days): ?><form method="post" action="acciones.php" class="inline">
               <input type="hidden" name="csrf_token" value="<?= escape_html($csrfToken) ?>"><input type="hidden" name="dasher_id" value="<?= (int) $dasher['id'] ?>"><input type="hidden" name="action" value="renew"><input type="hidden" name="days" value="<?= $days ?>"><button type="submit">+<?= $days ?> días</button>
@@ -142,5 +126,28 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
     </table></div>
   </section>
 </div>
+<script>
+  const updateCountdowns = () => {
+    const now = Date.now();
+    document.querySelectorAll('.countdown').forEach((counter) => {
+      const remaining = Number(counter.dataset.expiration) - now;
+      if (remaining <= 0) {
+        counter.textContent = 'Expirado';
+        counter.classList.add('expired');
+        return;
+      }
+
+      const seconds = Math.floor(remaining / 1000);
+      const days = Math.floor(seconds / 86400);
+      const hours = Math.floor((seconds % 86400) / 3600);
+      const minutes = Math.floor((seconds % 3600) / 60);
+      const remainingSeconds = seconds % 60;
+      counter.textContent = `${days}d ${hours}h ${minutes}m ${remainingSeconds}s`;
+    });
+  };
+
+  updateCountdowns();
+  setInterval(updateCountdowns, 1000);
+</script>
 </body>
 </html>

@@ -22,6 +22,7 @@ $notices = [
     'created' => ['success', 'Dasher registrado correctamente en SuperDolar.'],
     'updated' => ['success', 'La cuenta se actualizó correctamente en SuperDolar.'],
     'deleted' => ['success', 'Dasher eliminado de SuperDolar.'],
+    'log_deleted' => ['success', 'Registro de acceso eliminado de SuperDolar.'],
     'duplicate' => ['error', 'No se pudo registrar: el email ya existe o hay datos duplicados.'],
     'error' => ['error', 'SuperDolar no pudo completar la acción. Revisa los datos e inténtalo de nuevo.'],
 ];
@@ -111,7 +112,7 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
   <section class="section">
     <div class="section-head"><h2>Últimos 20 accesos a SuperDolar</h2></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Fecha</th><th>Dasher / email</th><th>Teléfono</th><th>Device ID</th><th>Resultado</th><th>IP</th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Dasher / email</th><th>Teléfono</th><th>Device ID</th><th>Resultado</th><th>IP</th><th>Acciones</th></tr></thead>
       <tbody>
       <?php foreach ($logs as $log): ?>
         <tr>
@@ -120,9 +121,12 @@ $search = is_string($searchInput) ? trim($searchInput) : '';
           <td><?= escape_html($log['telefono_intento']) ?></td><td><?= escape_html($log['device_id']) ?></td>
           <td><span class="badge <?= $log['resultado'] === 'OK' ? 'ok' : 'fail' ?>"><?= escape_html($log['resultado']) ?></span></td>
           <td><?= escape_html($log['ip']) ?></td>
+          <td><form method="post" action="acciones.php" class="inline" onsubmit="return confirm('¿Eliminar este registro de acceso?')">
+            <input type="hidden" name="csrf_token" value="<?= escape_html($csrfToken) ?>"><input type="hidden" name="log_id" value="<?= (int) $log['id'] ?>"><input type="hidden" name="action" value="delete_log"><button class="danger" type="submit">Eliminar</button>
+          </form></td>
         </tr>
       <?php endforeach; ?>
-      <?php if (!$logs): ?><tr><td class="empty" colspan="6">SuperDolar aún no tiene registros de acceso.</td></tr><?php endif; ?>
+      <?php if (!$logs): ?><tr><td class="empty" colspan="7">SuperDolar aún no tiene registros de acceso.</td></tr><?php endif; ?>
       </tbody>
     </table></div>
   </section>

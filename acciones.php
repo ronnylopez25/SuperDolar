@@ -49,6 +49,24 @@ try {
         exit;
     }
 
+    if ($action === 'delete_log') {
+        $logId = filter_var($_POST['log_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$logId || $logId < 1) {
+            http_response_code(400);
+            exit('SuperDolar recibió un registro de acceso no válido.');
+        }
+
+        $statement = $pdo->prepare('DELETE FROM logs_acceso WHERE id = :id');
+        $statement->execute([':id' => $logId]);
+        if ($statement->rowCount() === 0) {
+            http_response_code(404);
+            exit('SuperDolar no encontró ese registro de acceso.');
+        }
+
+        header('Location: index.php?notice=log_deleted');
+        exit;
+    }
+
     if (!$dasherId || !in_array($action, ['renew', 'activate', 'suspend', 'reset_device', 'delete'], true)) {
         http_response_code(400);
         exit('SuperDolar recibió una acción o un Dasher no válido.');

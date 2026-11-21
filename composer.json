@@ -1,0 +1,9 @@
+{
+  "name": "ronnylopez25/superdolar",
+  "description": "SuperDolar PHP application",
+  "type": "project",
+  "license": "proprietary",
+  "require": {
+    "phpmailer/phpmailer": "^6.10"
+  }
+}

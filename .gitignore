@@ -5,6 +5,7 @@
 *.pem
 *.key
 secrets/
+vendor/
 
 # Local logs and editor/OS files
 *.log

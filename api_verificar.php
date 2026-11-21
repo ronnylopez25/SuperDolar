@@ -306,12 +306,12 @@ if ($action === 'sync_license') {
 }
 
 if ($action === 'send_code') {
-    $resendConfig = superdolar_resend_config();
-    if ($resendConfig['api_key'] === '') {
-        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno RESEND_API_KEY.');
+    $smtpConfig = superdolar_smtp_config();
+    if ($smtpConfig['username'] === '' || !filter_var($smtpConfig['username'], FILTER_VALIDATE_EMAIL)) {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Configura SMTP_USER con la dirección de Gmail autenticada.');
     }
-    if ($resendConfig['from_email'] === '') {
-        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno RESEND_FROM_EMAIL.');
+    if ($smtpConfig['password'] === '') {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno SMTP_PASS.');
     }
 
     $sixDigitCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -384,7 +384,7 @@ if ($action === 'send_code') {
     try {
         superdolar_send_verification_email($email, $sixDigitCode);
     } catch (Throwable $exception) {
-        error_log('SuperDolar Resend: ' . $exception->getMessage());
+        error_log('SuperDolar SMTP: ' . $exception->getMessage());
         superdolar_api_response(
             502,
             false,

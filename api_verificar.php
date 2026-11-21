@@ -44,6 +44,18 @@ function superdolar_api_response(
     exit;
 }
 
+function superdolar_api_authorized_response(int $daysRemaining): void
+{
+    http_response_code(200);
+    echo json_encode([
+        'status' => 'success',
+        'authorized' => true,
+        'dias_restantes' => $daysRemaining,
+        'message' => 'Licencia activada',
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 set_exception_handler(static function (Throwable $exception): void {
     error_log('SuperDolar API: error no controlado: ' . $exception->getMessage());
     if (!headers_sent()) {
@@ -182,6 +194,20 @@ $code = is_string($codeInput) ? trim($codeInput) : '';
 if ($action === 'verify_code' && preg_match('/^[0-9]{6}$/', $code) !== 1) {
     superdolar_api_response(400, false, 'INVALID_CODE', 'El código debe contener exactamente 6 dígitos.');
 }
+if ($action === 'verify_code') {
+    if (!isset($input['device_id']) || !is_string($input['device_id']) || trim($input['device_id']) === '') {
+        superdolar_api_response(
+            400,
+            false,
+            'MISSING_PARAMETER',
+            'verify_code requiere email, code y device_id.',
+            ['required_fields' => ['email', 'code', 'device_id']]
+        );
+    }
+    if (strlen($deviceId) > 255) {
+        superdolar_api_response(400, false, 'INVALID_REQUEST', 'device_id no puede superar 255 caracteres.');
+    }
+}
 
 $GLOBALS['superdolar_api_request'] = true;
 require_once __DIR__ . '/config.php';
@@ -296,13 +322,7 @@ if ($action === 'sync_license') {
         );
     }
 
-    http_response_code(200);
-    echo json_encode([
-        'status' => 'success',
-        'authorized' => true,
-        'dias_restantes' => (int) $dasher['dias_restantes'],
-    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
+    superdolar_api_authorized_response((int) $dasher['dias_restantes']);
 }
 
 if ($action === 'send_code') {
@@ -319,43 +339,6 @@ if ($action === 'send_code') {
 
     try {
         $pdo->beginTransaction();
-        if ($registrationProvided) {
-            $register = $pdo->prepare(
-                "INSERT INTO dashers
-                    (nombre, apellido, email, telefono, device_id, estado, expiracion, email_verified)
-                 SELECT :nombre, :apellido, :email, :telefono, :device_id, 'ACTIVE',
-                        NOW() + INTERVAL '3 days', FALSE
-                 WHERE NOT EXISTS (
-                    SELECT 1 FROM dashers WHERE LOWER(email) = :lookup_email
-                 )
-                 ON CONFLICT (email) DO NOTHING
-                 RETURNING id"
-            );
-            $register->execute([
-                ':nombre' => $nombre,
-                ':apellido' => $apellido,
-                ':email' => $email,
-                ':telefono' => $telefono,
-                ':device_id' => $deviceId,
-                ':lookup_email' => $email,
-            ]);
-            $registeredDasherId = $register->fetchColumn();
-            if ($registeredDasherId !== false) {
-                $log = $pdo->prepare(
-                    "INSERT INTO logs_acceso
-                        (dasher_id, email_intento, telefono_intento, device_id, resultado, ip)
-                     VALUES (:dasher_id, :email, :telefono, :device_id, 'PENDING_VERIFICATION', :ip)"
-                );
-                $log->execute([
-                    ':dasher_id' => (int) $registeredDasherId,
-                    ':email' => $email,
-                    ':telefono' => $telefono,
-                    ':device_id' => $deviceId,
-                    ':ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 255),
-                ]);
-            }
-        }
-
         $invalidate = $pdo->prepare(
             'UPDATE verification_codes
              SET used_at = COALESCE(used_at, CURRENT_TIMESTAMP)
@@ -372,6 +355,68 @@ if ($action === 'send_code') {
             ':code_hash' => hash('sha256', $sixDigitCode),
             ':expires_at' => $expiresAt,
         ]);
+
+        if ($registrationProvided) {
+            $lookup = $pdo->prepare(
+                'SELECT id FROM dashers WHERE LOWER(email) = :email LIMIT 1 FOR UPDATE'
+            );
+            $lookup->execute([':email' => $email]);
+            $registeredDasherId = $lookup->fetchColumn();
+
+            if ($registeredDasherId !== false) {
+                $register = $pdo->prepare(
+                    "UPDATE dashers
+                     SET nombre = :nombre, apellido = :apellido, email = :email,
+                         telefono = :telefono, device_id = :device_id, estado = 'ACTIVE',
+                         expiracion = CURRENT_TIMESTAMP + INTERVAL '3 days',
+                         email_verified = FALSE
+                     WHERE id = :id"
+                );
+                $register->execute([
+                    ':nombre' => $nombre,
+                    ':apellido' => $apellido,
+                    ':email' => $email,
+                    ':telefono' => $telefono,
+                    ':device_id' => $deviceId,
+                    ':id' => (int) $registeredDasherId,
+                ]);
+            } else {
+                $register = $pdo->prepare(
+                    "INSERT INTO dashers
+                        (nombre, apellido, email, telefono, device_id, estado, expiracion, email_verified)
+                     VALUES (:nombre, :apellido, :email, :telefono, :device_id, 'ACTIVE',
+                             CURRENT_TIMESTAMP + INTERVAL '3 days', FALSE)
+                     ON CONFLICT (email) DO UPDATE
+                     SET nombre = EXCLUDED.nombre, apellido = EXCLUDED.apellido,
+                         telefono = EXCLUDED.telefono, device_id = EXCLUDED.device_id,
+                         estado = 'ACTIVE', expiracion = CURRENT_TIMESTAMP + INTERVAL '3 days',
+                         email_verified = FALSE
+                     RETURNING id"
+                );
+                $register->execute([
+                    ':nombre' => $nombre,
+                    ':apellido' => $apellido,
+                    ':email' => $email,
+                    ':telefono' => $telefono,
+                    ':device_id' => $deviceId,
+                ]);
+                $registeredDasherId = $register->fetchColumn();
+            }
+
+            $log = $pdo->prepare(
+                "INSERT INTO logs_acceso
+                    (dasher_id, email_intento, telefono_intento, device_id, resultado, ip)
+                 VALUES (:dasher_id, :email, :telefono, :device_id, 'PENDING_VERIFICATION', :ip)"
+            );
+            $log->execute([
+                ':dasher_id' => (int) $registeredDasherId,
+                ':email' => $email,
+                ':telefono' => $telefono,
+                ':device_id' => $deviceId,
+                ':ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 255),
+            ]);
+        }
+
         $pdo->commit();
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) {
@@ -445,20 +490,42 @@ if ($action === 'verify_code') {
         $consume = $pdo->prepare(
             'UPDATE verification_codes SET used_at = CURRENT_TIMESTAMP WHERE id = :id'
         );
+        $accountLookup = $pdo->prepare(
+            'SELECT id, telefono
+             FROM dashers WHERE LOWER(email) = :email LIMIT 1 FOR UPDATE'
+        );
+        $accountLookup->execute([':email' => $email]);
+        $account = $accountLookup->fetch();
+        if (!$account) {
+            $pdo->commit();
+            superdolar_api_response(404, false, 'NO_EXISTE', 'No existe una licencia para ese correo.');
+        }
         $consume->execute([':id' => (int) $record['id']]);
-        $verifyEmail = $pdo->prepare(
-            'UPDATE dashers SET email_verified = TRUE
-             WHERE LOWER(email) = :email AND email_verified = FALSE'
+        $activateLicense = $pdo->prepare(
+            "UPDATE dashers
+             SET device_id = :device_id, estado = 'ACTIVE',
+                 expiracion = CURRENT_TIMESTAMP + INTERVAL '3 days',
+                 email_verified = TRUE
+             WHERE id = :id"
         );
-        $verifyEmail->execute([':email' => $email]);
+        $activateLicense->execute([
+            ':device_id' => $deviceId,
+            ':id' => (int) $account['id'],
+        ]);
+        $log = $pdo->prepare(
+            "INSERT INTO logs_acceso
+                (dasher_id, email_intento, telefono_intento, device_id, resultado, ip)
+             VALUES (:dasher_id, :email, :telefono, :device_id, 'OK', :ip)"
+        );
+        $log->execute([
+            ':dasher_id' => (int) $account['id'],
+            ':email' => $email,
+            ':telefono' => (string) $account['telefono'],
+            ':device_id' => $deviceId,
+            ':ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 255),
+        ]);
         $pdo->commit();
-        superdolar_api_response(
-            200,
-            true,
-            'VERIFIED',
-            'Correo verificado correctamente.',
-            ['authorized' => false]
-        );
+        superdolar_api_authorized_response(3);
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

@@ -6,8 +6,8 @@ RUN ln -snf /usr/share/zoneinfo/UTC /etc/localtime \
     && echo "UTC" > /etc/timezone
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libpq-dev \
-    && docker-php-ext-install pdo pdo_pgsql \
+    && apt-get install -y --no-install-recommends ca-certificates libcurl4-openssl-dev libpq-dev \
+    && docker-php-ext-install curl pdo pdo_pgsql \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
 

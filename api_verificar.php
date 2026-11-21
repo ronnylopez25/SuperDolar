@@ -81,12 +81,12 @@ try {
 }
 
 if (in_array($action, ['send_code', 'send', 'codigo', 'request'], true)) {
-    $smtpConfig = superdolar_smtp_config();
-    if ($smtpConfig['user'] === '') {
-        superdolar_api_response(500, false, 'SMTP_ERROR', 'Falta la variable de entorno SMTP_USER.');
+    $resendConfig = superdolar_resend_config();
+    if ($resendConfig['api_key'] === '') {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno RESEND_API_KEY.');
     }
-    if ($smtpConfig['pass'] === '') {
-        superdolar_api_response(500, false, 'SMTP_ERROR', 'Falta la variable de entorno SMTP_PASS.');
+    if ($resendConfig['from_email'] === '') {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno RESEND_FROM_EMAIL.');
     }
 
     $sixDigitCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -122,11 +122,11 @@ if (in_array($action, ['send_code', 'send', 'codigo', 'request'], true)) {
     try {
         superdolar_send_verification_email($email, $sixDigitCode);
     } catch (Throwable $exception) {
-        error_log('SuperDolar SMTP: ' . $exception->getMessage());
+        error_log('SuperDolar Resend: ' . $exception->getMessage());
         superdolar_api_response(
             502,
             false,
-            'SMTP_ERROR',
+            'EMAIL_PROVIDER_ERROR',
             $exception->getMessage()
         );
     }

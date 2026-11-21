@@ -28,7 +28,8 @@ try {
         echo json_encode([
             'success' => false,
             'authorized' => false,
-            'status' => 'DATABASE_ERROR',
+            'status' => 'error',
+            'error_code' => 'DATABASE_ERROR',
             'message' => 'SuperDolar no pudo conectarse a la base de datos.',
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;

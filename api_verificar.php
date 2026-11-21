@@ -19,17 +19,39 @@ function superdolar_api_response(
     array $extra = []
 ): void {
     http_response_code($httpCode);
-    echo json_encode(
-        array_merge([
-            'success' => $success,
-            'authorized' => $success,
-            'status' => $status,
-            'message' => $message,
-        ], $extra),
-        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    $response = array_merge($extra, [
+        'success' => $success,
+        'authorized' => false,
+        'status' => $success ? 'success' : 'error',
+        'message' => $message,
+    ]);
+    $response['authorized'] = array_key_exists('authorized', $extra)
+        ? (bool) $extra['authorized']
+        : $success;
+    if (!$success) {
+        $response['error_code'] = $status;
+    } else {
+        unset($response['error_code']);
+    }
+
+    $json = json_encode(
+        $response,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
     );
+    echo $json !== false
+        ? $json
+        : '{"success":false,"status":"error","authorized":false,"message":"No se pudo generar la respuesta."}';
     exit;
 }
+
+set_exception_handler(static function (Throwable $exception): void {
+    error_log('SuperDolar API: error no controlado: ' . $exception->getMessage());
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    echo '{"success":false,"status":"error","authorized":false,"message":"SuperDolar no pudo procesar la solicitud."}';
+});
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -52,12 +74,12 @@ if (str_contains($contentType, 'application/json')) {
 }
 
 $action = $input['action'] ?? null;
-if (!is_string($action) || !in_array($action, ['send_code', 'verify_code'], true)) {
+if (!is_string($action) || !in_array($action, ['send_code', 'verify_code', 'sync_license'], true)) {
     superdolar_api_response(
         400,
         false,
         'INVALID_ACTION',
-        'Acción no válida. Usa exactamente send_code o verify_code.',
+        'Acción no válida. Usa send_code, verify_code o sync_license.',
         ['required_fields' => ['action']]
     );
 }
@@ -88,6 +110,33 @@ foreach (['telefono', 'nombre', 'apellido', 'device_id'] as $optionalField) {
     }
 }
 
+$telefono = trim((string) ($input['telefono'] ?? ''));
+$deviceId = trim((string) ($input['device_id'] ?? ''));
+if ($action === 'sync_license') {
+    $missing = [];
+    foreach (['telefono', 'device_id'] as $requiredField) {
+        if (!isset($input[$requiredField]) || !is_string($input[$requiredField])
+            || trim($input[$requiredField]) === '') {
+            $missing[] = $requiredField;
+        }
+    }
+    if ($missing) {
+        superdolar_api_response(
+            400,
+            false,
+            'MISSING_PARAMETER',
+            'sync_license requiere email, telefono y device_id.',
+            ['required_fields' => array_merge(['email'], $missing)]
+        );
+    }
+    if (strlen($telefono) > 16 || preg_match('/^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/', $telefono) !== 1) {
+        superdolar_api_response(400, false, 'INVALID_REQUEST', 'El teléfono no tiene un formato válido.');
+    }
+    if (strlen($deviceId) > 255) {
+        superdolar_api_response(400, false, 'INVALID_REQUEST', 'device_id no puede superar 255 caracteres.');
+    }
+}
+
 $codeInput = $input['code'] ?? $input['codigo'] ?? null;
 if ($action === 'verify_code' && (!is_string($codeInput) || $codeInput === '')) {
     superdolar_api_response(
@@ -107,21 +156,107 @@ $GLOBALS['superdolar_api_request'] = true;
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/conexion.php';
 
-try {
-    $pdo->exec(
-        "CREATE TABLE IF NOT EXISTS verification_codes (
-            id SERIAL PRIMARY KEY,
-            email VARCHAR(255) NOT NULL,
-            code_hash VARCHAR(64) NOT NULL,
-            expires_at TIMESTAMPTZ NOT NULL,
-            attempts INTEGER NOT NULL DEFAULT 0,
-            used_at TIMESTAMPTZ,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )"
+if ($action !== 'sync_license') {
+    try {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS verification_codes (
+                id SERIAL PRIMARY KEY,
+                email VARCHAR(255) NOT NULL,
+                code_hash VARCHAR(64) NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                used_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"
+        );
+    } catch (Throwable $exception) {
+        error_log('SuperDolar: no se pudo preparar verification_codes: ' . $exception->getMessage());
+        superdolar_api_response(500, false, 'DATABASE_ERROR', 'No se pudo preparar la tabla de códigos de verificación.');
+    }
+}
+
+if ($action === 'sync_license') {
+    $dasherId = null;
+    $licenseResult = 'NO_EXISTE';
+
+    try {
+        $pdo->beginTransaction();
+        $lookup = $pdo->prepare(
+            'SELECT id, telefono, device_id, estado, expiracion,
+                    CASE WHEN expiracion > CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS vigente
+             FROM dashers WHERE LOWER(email) = :email LIMIT 1 FOR UPDATE'
+        );
+        $lookup->execute([':email' => $email]);
+        $dasher = $lookup->fetch();
+
+        if ($dasher) {
+            $dasherId = (int) $dasher['id'];
+            if (!hash_equals((string) $dasher['telefono'], $telefono)) {
+                $licenseResult = 'CREDENCIALES_NO_COINCIDEN';
+            } elseif ($dasher['estado'] !== 'ACTIVE') {
+                $licenseResult = 'SUSPENDIDO';
+            } elseif ((int) $dasher['vigente'] !== 1) {
+                $licenseResult = 'EXPIRADO';
+            } elseif (trim((string) $dasher['device_id']) === '') {
+                $bindDevice = $pdo->prepare('UPDATE dashers SET device_id = :device_id WHERE id = :id');
+                $bindDevice->execute([':device_id' => $deviceId, ':id' => $dasherId]);
+                $licenseResult = 'OK';
+            } elseif (!hash_equals((string) $dasher['device_id'], $deviceId)) {
+                $licenseResult = 'DISPOSITIVO_NO_AUTORIZADO';
+            } else {
+                $licenseResult = 'OK';
+            }
+        }
+
+        $log = $pdo->prepare(
+            'INSERT INTO logs_acceso
+                (dasher_id, email_intento, telefono_intento, device_id, resultado, ip)
+             VALUES (:dasher_id, :email, :telefono, :device_id, :resultado, :ip)'
+        );
+        $log->execute([
+            ':dasher_id' => $dasherId,
+            ':email' => $email,
+            ':telefono' => $telefono,
+            ':device_id' => $deviceId,
+            ':resultado' => $licenseResult,
+            ':ip' => substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 255),
+        ]);
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('SuperDolar: error al sincronizar licencia: ' . $exception->getMessage());
+        superdolar_api_response(500, false, 'DATABASE_ERROR', 'No se pudo sincronizar la licencia.');
+    }
+
+    if ($licenseResult !== 'OK') {
+        $message = [
+            'NO_EXISTE' => 'No existe una licencia para ese correo.',
+            'CREDENCIALES_NO_COINCIDEN' => 'El correo y el teléfono no coinciden con la licencia.',
+            'SUSPENDIDO' => 'La licencia está suspendida.',
+            'EXPIRADO' => 'La licencia ha expirado.',
+            'DISPOSITIVO_NO_AUTORIZADO' => 'Este dispositivo no está autorizado para la licencia.',
+        ][$licenseResult];
+        superdolar_api_response(
+            200,
+            false,
+            $licenseResult,
+            $message,
+            ['action' => 'sync_license']
+        );
+    }
+
+    superdolar_api_response(
+        200,
+        true,
+        'OK',
+        'Licencia sincronizada; dispositivo autorizado.',
+        [
+            'action' => 'sync_license',
+            'expires_at' => (string) $dasher['expiracion'],
+        ]
     );
-} catch (Throwable $exception) {
-    error_log('SuperDolar: no se pudo preparar verification_codes: ' . $exception->getMessage());
-    superdolar_api_response(500, false, 'DATABASE_ERROR', 'No se pudo preparar la tabla de códigos de verificación.');
 }
 
 if ($action === 'send_code') {
@@ -180,7 +315,7 @@ if ($action === 'send_code') {
         true,
         'CODE_SENT',
         'Código de verificación enviado a tu correo.',
-        ['expires_in_seconds' => 600]
+        ['authorized' => false, 'expires_in_seconds' => 600]
     );
 }
 
@@ -229,7 +364,13 @@ if ($action === 'verify_code') {
         );
         $consume->execute([':id' => (int) $record['id']]);
         $pdo->commit();
-        superdolar_api_response(200, true, 'VERIFIED', 'Correo verificado correctamente.');
+        superdolar_api_response(
+            200,
+            true,
+            'VERIFIED',
+            'Correo verificado correctamente.',
+            ['authorized' => false]
+        );
     } catch (Throwable $exception) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -239,4 +380,4 @@ if ($action === 'verify_code') {
     }
 }
 
-superdolar_api_response(400, false, 'INVALID_REQUEST', 'Acción no válida. Usa send_code o verify_code.');
+superdolar_api_response(400, false, 'INVALID_ACTION', 'Acción no válida.');

@@ -247,16 +247,9 @@ if ($action === 'sync_license') {
         );
     }
 
-    superdolar_api_response(
-        200,
-        true,
-        'OK',
-        'Licencia sincronizada; dispositivo autorizado.',
-        [
-            'action' => 'sync_license',
-            'expires_at' => (string) $dasher['expiracion'],
-        ]
-    );
+    http_response_code(200);
+    echo '{"status":"success","authorized":true}';
+    exit;
 }
 
 if ($action === 'send_code') {

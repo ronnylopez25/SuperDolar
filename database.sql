@@ -9,10 +9,13 @@ CREATE TABLE IF NOT EXISTS dashers (
     device_id VARCHAR(255) NOT NULL DEFAULT '',
     estado VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
         CHECK (estado IN ('ACTIVE', 'SUSPENDED')),
+    email_verified BOOLEAN NOT NULL DEFAULT TRUE,
     expiracion TIMESTAMP NOT NULL
 );
 
 COMMENT ON COLUMN dashers.expiracion IS 'La prueba automática del registro inicial dura exactamente 72 horas.';
+ALTER TABLE dashers
+    ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
 
 CREATE TABLE IF NOT EXISTS logs_acceso (
     id SERIAL PRIMARY KEY,

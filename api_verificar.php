@@ -51,12 +51,56 @@ if (str_contains($contentType, 'application/json')) {
     $input = $_POST;
 }
 
-$action = strtolower(trim((string) ($input['action'] ?? 'send_code')));
-$email = strtolower(trim((string) ($input['email'] ?? '')));
-$code = preg_replace('/\D/', '', (string) ($input['code'] ?? $input['codigo'] ?? ''));
+$action = $input['action'] ?? null;
+if (!is_string($action) || !in_array($action, ['send_code', 'verify_code'], true)) {
+    superdolar_api_response(
+        400,
+        false,
+        'INVALID_ACTION',
+        'Acción no válida. Usa exactamente send_code o verify_code.',
+        ['required_fields' => ['action']]
+    );
+}
 
-if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) {
+$emailInput = $input['email'] ?? null;
+if (!is_string($emailInput) || trim($emailInput) === '') {
+    superdolar_api_response(
+        400,
+        false,
+        'MISSING_PARAMETER',
+        'Falta el parámetro obligatorio email.',
+        ['required_fields' => ['email']]
+    );
+}
+$email = strtolower(trim($emailInput));
+if (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     superdolar_api_response(400, false, 'INVALID_REQUEST', 'El correo electrónico no es válido.');
+}
+
+foreach (['telefono', 'nombre', 'apellido', 'device_id'] as $optionalField) {
+    if (array_key_exists($optionalField, $input) && !is_string($input[$optionalField])) {
+        superdolar_api_response(
+            400,
+            false,
+            'INVALID_REQUEST',
+            'El parámetro ' . $optionalField . ' debe ser texto.'
+        );
+    }
+}
+
+$codeInput = $input['code'] ?? $input['codigo'] ?? null;
+if ($action === 'verify_code' && (!is_string($codeInput) || $codeInput === '')) {
+    superdolar_api_response(
+        400,
+        false,
+        'MISSING_PARAMETER',
+        'Falta el parámetro obligatorio code.',
+        ['required_fields' => ['email', 'code']]
+    );
+}
+$code = is_string($codeInput) ? trim($codeInput) : '';
+if ($action === 'verify_code' && preg_match('/^[0-9]{6}$/', $code) !== 1) {
+    superdolar_api_response(400, false, 'INVALID_CODE', 'El código debe contener exactamente 6 dígitos.');
 }
 
 $GLOBALS['superdolar_api_request'] = true;
@@ -80,7 +124,7 @@ try {
     superdolar_api_response(500, false, 'DATABASE_ERROR', 'No se pudo preparar la tabla de códigos de verificación.');
 }
 
-if (in_array($action, ['send_code', 'send', 'codigo', 'request'], true)) {
+if ($action === 'send_code') {
     $resendConfig = superdolar_resend_config();
     if ($resendConfig['api_key'] === '') {
         superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno RESEND_API_KEY.');
@@ -140,11 +184,7 @@ if (in_array($action, ['send_code', 'send', 'codigo', 'request'], true)) {
     );
 }
 
-if (in_array($action, ['verify_code', 'verify', 'validar'], true)) {
-    if (preg_match('/^[0-9]{6}$/', $code) !== 1) {
-        superdolar_api_response(400, false, 'INVALID_CODE', 'El código debe contener exactamente 6 dígitos.');
-    }
-
+if ($action === 'verify_code') {
     try {
         $pdo->beginTransaction();
         $statement = $pdo->prepare(

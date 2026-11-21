@@ -24,10 +24,12 @@ try {
     error_log('SuperDolar: error de conexión PostgreSQL: ' . $exception->getMessage());
     http_response_code(500);
     if (!empty($GLOBALS['superdolar_api_request'])) {
+        header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
-            'status' => 'error',
+            'success' => false,
+            'authorized' => false,
+            'status' => 'DATABASE_ERROR',
             'message' => 'SuperDolar no pudo conectarse a la base de datos.',
-            'data' => null,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit;
     }

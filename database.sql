@@ -27,3 +27,16 @@ CREATE TABLE IF NOT EXISTS logs_acceso (
 
 CREATE INDEX IF NOT EXISTS idx_logs_acceso_created_at ON logs_acceso (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_logs_acceso_dasher_id ON logs_acceso (dasher_id);
+
+CREATE TABLE IF NOT EXISTS verification_codes (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) NOT NULL,
+    code_hash VARCHAR(64) NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_verification_codes_email_created
+    ON verification_codes (email, created_at DESC);

@@ -326,12 +326,24 @@ if ($action === 'sync_license') {
 }
 
 if ($action === 'send_code') {
-    $smtpConfig = superdolar_smtp_config();
-    if ($smtpConfig['username'] === '' || !filter_var($smtpConfig['username'], FILTER_VALIDATE_EMAIL)) {
-        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Configura SMTP_USER con la dirección de Gmail autenticada.');
+    $emailApiConfig = superdolar_email_api_config();
+    if ($emailApiConfig['api_key'] === '') {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno BREVO_API_KEY.');
     }
-    if ($smtpConfig['password'] === '') {
-        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'Falta la variable de entorno SMTP_PASS.');
+    if (strpbrk($emailApiConfig['api_key'], "\r\n") !== false
+        || strpbrk($emailApiConfig['sender_name'], "\r\n") !== false) {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'La configuración del remitente no es válida.');
+    }
+    if (!filter_var($emailApiConfig['sender_email'], FILTER_VALIDATE_EMAIL)) {
+        superdolar_api_response(
+            500,
+            false,
+            'EMAIL_CONFIG_ERROR',
+            'Configura BREVO_SENDER_EMAIL con un remitente verificado.'
+        );
+    }
+    if (!function_exists('curl_init')) {
+        superdolar_api_response(500, false, 'EMAIL_CONFIG_ERROR', 'La extensión PHP cURL no está instalada.');
     }
 
     $sixDigitCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);

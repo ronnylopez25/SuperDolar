@@ -4,91 +4,49 @@ declare(strict_types=1);
 define('SUPERDOLAR_ADMIN_USERNAME', getenv('SUPERDOLAR_ADMIN_USERNAME') ?: 'admin');
 define('SUPERDOLAR_ADMIN_PASSWORD', getenv('SUPERDOLAR_ADMIN_PASSWORD') ?: '');
 
-function superdolar_smtp_config(): array
+function superdolar_env_value(string $name): string
 {
-    $username = getenv('SMTP_USER');
-    if (!is_string($username) || trim($username) === '') {
-        $envUsername = $_ENV['SMTP_USER'] ?? null;
-        $username = is_string($envUsername) ? $envUsername : '';
+    $value = getenv($name);
+    if (!is_string($value) || trim($value) === '') {
+        $envValue = $_ENV[$name] ?? null;
+        $value = is_string($envValue) ? $envValue : '';
     }
 
-    $password = getenv('SMTP_PASS');
-    if (!is_string($password) || trim($password) === '') {
-        $envPassword = $_ENV['SMTP_PASS'] ?? null;
-        $password = is_string($envPassword) ? $envPassword : '';
-    }
+    return trim($value);
+}
 
+function superdolar_email_api_config(): array
+{
     return [
-        'username' => trim($username),
-        'password' => trim($password),
+        'api_key' => superdolar_env_value('BREVO_API_KEY'),
+        'sender_email' => superdolar_env_value('BREVO_SENDER_EMAIL'),
+        'sender_name' => superdolar_env_value('BREVO_SENDER_NAME') ?: 'SuperDolar',
     ];
-}
-
-function superdolar_smtp_write($socket, string $data): void
-{
-    $offset = 0;
-    $length = strlen($data);
-    while ($offset < $length) {
-        $written = fwrite($socket, substr($data, $offset));
-        if ($written === false || $written === 0) {
-            throw new RuntimeException('No se pudo escribir en la conexión SMTP.');
-        }
-        $offset += $written;
-    }
-}
-
-function superdolar_smtp_read_response($socket, array $expectedCodes): int
-{
-    $responseCode = null;
-    do {
-        $line = fgets($socket, 515);
-        if ($line === false) {
-            $metadata = stream_get_meta_data($socket);
-            throw new RuntimeException(
-                !empty($metadata['timed_out'])
-                    ? 'Se agotó el tiempo de espera del servidor SMTP.'
-                    : 'El servidor SMTP cerró la conexión inesperadamente.'
-            );
-        }
-        if (!preg_match('/^([0-9]{3})([ -])/', rtrim($line, "\r\n"), $matches)) {
-            throw new RuntimeException('El servidor SMTP devolvió una respuesta inválida.');
-        }
-        $lineCode = (int) $matches[1];
-        if ($responseCode !== null && $lineCode !== $responseCode) {
-            throw new RuntimeException('El servidor SMTP devolvió una respuesta inconsistente.');
-        }
-        $responseCode = $lineCode;
-    } while ($matches[2] === '-');
-
-    if (!in_array($responseCode, $expectedCodes, true)) {
-        throw new RuntimeException('El servidor SMTP rechazó una operación (código ' . $responseCode . ').');
-    }
-    return $responseCode;
-}
-
-function superdolar_smtp_command($socket, string $command, array $expectedCodes): int
-{
-    if (strpbrk($command, "\r\n") !== false) {
-        throw new RuntimeException('Se rechazó un comando SMTP inválido.');
-    }
-    superdolar_smtp_write($socket, $command . "\r\n");
-    return superdolar_smtp_read_response($socket, $expectedCodes);
 }
 
 function superdolar_send_verification_email(string $recipient, string $code): void
 {
-    $smtp = superdolar_smtp_config();
-    if ($smtp['username'] === '' || !filter_var($smtp['username'], FILTER_VALIDATE_EMAIL)) {
-        throw new RuntimeException('Configura SMTP_USER con la dirección de Gmail autenticada.');
+    $emailConfig = superdolar_email_api_config();
+    if ($emailConfig['api_key'] === '') {
+        throw new RuntimeException('Falta la variable de entorno BREVO_API_KEY.');
     }
-    if ($smtp['password'] === '') {
-        throw new RuntimeException('Falta la variable de entorno SMTP_PASS.');
+    if (strpbrk($emailConfig['api_key'], "\r\n") !== false) {
+        throw new RuntimeException('BREVO_API_KEY contiene caracteres no válidos.');
+    }
+    if (!filter_var($emailConfig['sender_email'], FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Configura BREVO_SENDER_EMAIL con un remitente verificado.');
+    }
+    if (strpbrk($emailConfig['sender_name'], "\r\n") !== false) {
+        throw new RuntimeException('BREVO_SENDER_NAME contiene caracteres no válidos.');
     }
     if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
         throw new RuntimeException('El destinatario no contiene un correo electrónico válido.');
     }
-    if (strpbrk($smtp['password'], "\r\n") !== false) {
-        throw new RuntimeException('SMTP_PASS contiene caracteres no válidos.');
+    if (preg_match('/^[0-9]{6}$/', $code) !== 1) {
+        throw new RuntimeException('El código de verificación debe contener 6 dígitos.');
+    }
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('La extensión PHP cURL no está instalada.');
     }
 
     $htmlCode = htmlspecialchars($code, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -105,80 +63,59 @@ function superdolar_send_verification_email(string $recipient, string $code): vo
         . '<p style="color:#6b7280;margin-bottom:0">Este código expira en 10 minutos.</p>'
         . '</div></div></body></html>';
 
-    $boundary = '=_SuperDolar_' . bin2hex(random_bytes(12));
-    $plainText = 'Tu código de verificación de SuperDolar es: ' . $code
-        . '. Este código expira en 10 minutos.';
-    $headers = [
-        'Date: ' . gmdate('D, d M Y H:i:s') . ' +0000',
-        'From: SuperDolar <' . $smtp['username'] . '>',
-        'To: <' . $recipient . '>',
-        'Subject: Tu código de verificación de SuperDolar',
-        'MIME-Version: 1.0',
-        'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
+    $payload = [
+        'sender' => [
+            'name' => $emailConfig['sender_name'],
+            'email' => $emailConfig['sender_email'],
+        ],
+        'to' => [
+            ['email' => $recipient],
+        ],
+        'subject' => 'Tu código de verificación de SuperDolar',
+        'htmlContent' => $html,
+        'textContent' => 'Tu código de verificación de SuperDolar es: ' . $code
+            . '. Este código expira en 10 minutos.',
     ];
-    $body = '--' . $boundary . "\r\n"
-        . "Content-Type: text/plain; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\n"
-        . chunk_split(base64_encode($plainText), 76, "\r\n")
-        . '--' . $boundary . "\r\n"
-        . "Content-Type: text/html; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\n"
-        . chunk_split(base64_encode($html), 76, "\r\n")
-        . '--' . $boundary . "--\r\n";
-    $message = implode("\r\n", $headers) . "\r\n\r\n" . $body;
-    $message = preg_replace('/^\./m', '..', $message);
-    if (!is_string($message)) {
-        throw new RuntimeException('No se pudo preparar el mensaje de verificación.');
+    $requestBody = json_encode(
+        $payload,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+    );
+
+    $curl = curl_init('https://api.brevo.com/v3/smtp/email');
+    if ($curl === false) {
+        throw new RuntimeException('No se pudo iniciar la petición a Brevo.');
     }
 
-    $socket = false;
     try {
-        $context = stream_context_create([
-            'ssl' => [
-                'peer_name' => 'smtp.gmail.com',
-                'verify_peer' => true,
-                'verify_peer_name' => true,
-                'SNI_enabled' => true,
+        $configured = curl_setopt_array($curl, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $requestBody,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                'accept: application/json',
+                'api-key: ' . $emailConfig['api_key'],
+                'content-type: application/json',
             ],
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+            CURLOPT_FOLLOWLOCATION => false,
         ]);
-        $errorCode = 0;
-        $errorMessage = '';
-        $socket = @stream_socket_client(
-            'tcp://smtp.gmail.com:587',
-            $errorCode,
-            $errorMessage,
-            15,
-            STREAM_CLIENT_CONNECT,
-            $context
-        );
-        if (!is_resource($socket)) {
-            throw new RuntimeException(
-                'No se pudo conectar con Gmail SMTP (código ' . $errorCode . ').'
-            );
-        }
-        stream_set_timeout($socket, 15);
-
-        superdolar_smtp_read_response($socket, [220]);
-        superdolar_smtp_command($socket, 'EHLO superdolar.local', [250]);
-        superdolar_smtp_command($socket, 'STARTTLS', [220]);
-        $tlsEnabled = stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
-        if ($tlsEnabled !== true) {
-            throw new RuntimeException('No se pudo establecer TLS con Gmail SMTP.');
+        if (!$configured) {
+            throw new RuntimeException('No se pudo configurar la petición a Brevo.');
         }
 
-        superdolar_smtp_command($socket, 'EHLO superdolar.local', [250]);
-        superdolar_smtp_command($socket, 'AUTH LOGIN', [334]);
-        superdolar_smtp_command($socket, base64_encode($smtp['username']), [334]);
-        superdolar_smtp_command($socket, base64_encode($smtp['password']), [235]);
-        superdolar_smtp_command($socket, 'MAIL FROM:<' . $smtp['username'] . '>', [250]);
-        superdolar_smtp_command($socket, 'RCPT TO:<' . $recipient . '>', [250, 251]);
-        superdolar_smtp_command($socket, 'DATA', [354]);
-        superdolar_smtp_write($socket, $message . ".\r\n");
-        superdolar_smtp_read_response($socket, [250]);
-        superdolar_smtp_command($socket, 'QUIT', [221]);
+        $response = curl_exec($curl);
+        if (!is_string($response)) {
+            throw new RuntimeException('Falló la petición HTTP a Brevo: ' . curl_error($curl));
+        }
+
+        $httpStatus = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        if ($httpStatus < 200 || $httpStatus >= 300) {
+            throw new RuntimeException('Brevo rechazó el envío (HTTP ' . $httpStatus . ').');
+        }
     } finally {
-        if (is_resource($socket)) {
-            fclose($socket);
-        }
+        curl_close($curl);
     }
 }

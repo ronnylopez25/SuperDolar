@@ -1,15 +1,25 @@
-# Environment files and local secrets
+# Variables de entorno y secretos (NUNCA subir claves reales)
 .env
 .env.*
 !.env.example
+secrets/
 *.pem
 *.key
-secrets/
-vendor/
+*.keystore
+*.jks
 
-# Local logs and editor/OS files
+# Dependencias y compilación
+vendor/
+node_modules/
+build/
+.gradle/
+
+# Archivos locales y temporales
+*.sqlite
+*.sqlite3
+*.db
 *.log
 .DS_Store
 Thumbs.db
-.vscode/
 .idea/
+.vscode/
